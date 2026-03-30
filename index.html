@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro Trivia Catcher - Fullscreen</title>
+    <style>
+        :root {
+            --gb-darkest: #081820;
+            --gb-dark: #346856;
+            --gb-light: #88c070;
+            --gb-lightest: #e0f8d0;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--gb-lightest);
+            color: var(--gb-darkest);
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .stat-box {
+            background-color: var(--gb-darkest);
+            color: var(--gb-lightest);
+            padding: 10px 15px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            border: 4px solid var(--gb-dark);
+        }
+
+        #question-container {
+            position: absolute;
+            top: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 90%;
+            max-width: 800px;
+            text-align: center;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        #question-text {
+            font-size: 1.5rem;
+            font-weight: bold;
+            background-color: rgba(224, 248, 208, 0.8);
+            padding: 10px;
+            display: inline-block;
+            border: 4px solid var(--gb-darkest);
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated;
+        }
+
+        /* Mobile Controls Overlay */
+        #mobile-controls {
+            position: absolute;
+            bottom: 30px;
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 30px;
+            z-index: 20;
+        }
+
+        .ctrl-btn {
+            width: 80px;
+            height: 80px;
+            background-color: var(--gb-dark);
+            border: 6px solid var(--gb-darkest);
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            opacity: 0.6;
+            pointer-events: auto;
+        }
+
+        .ctrl-btn:active {
+            background-color: var(--gb-darkest);
+            transform: scale(0.95);
+        }
+
+        .ctrl-btn svg {
+            fill: var(--gb-lightest);
+            width: 40px;
+            height: 40px;
+        }
+
+        #start-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--gb-lightest);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            cursor: pointer;
+        }
+
+        .title-text {
+            font-size: 3rem;
+            margin-bottom: 20px;
+            text-align: center;
+            color: var(--gb-darkest);
+        }
+
+        .blink {
+            animation: blinker 1s linear infinite;
+        }
+
+        @keyframes blinker {
+            50% { opacity: 0; }
+        }
+
+        @media (min-width: 1024px) {
+            #mobile-controls {
+                display: none; /* Hide on desktop */
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div id="ui-overlay">
+    <div class="stat-box" id="score-text">SCORE: 0</div>
+    <div class="stat-box" id="lives-text">LIVES: 3</div>
+</div>
+
+<div id="question-container">
+    <div id="question-text">Lade Frage...</div>
+</div>
+
+<canvas id="game-canvas"></canvas>
+
+<div id="mobile-controls">
+    <div class="ctrl-btn" id="left-btn">
+        <svg viewBox="0 0 24 24"><path d="M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6 1.41-1.41z"/></svg>
+    </div>
+    <div class="ctrl-btn" id="right-btn">
+        <svg viewBox="0 0 24 24"><path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z"/></svg>
+    </div>
+</div>
+
+<div id="start-screen">
+    <h1 class="title-text">TRIVIA CATCHER</h1>
+    <p class="blink">KLICKEN ZUM STARTEN</p>
+    <p style="margin-top: 40px; font-size: 0.8rem;">PFEILTASTEN ODER TOUCH NUTZEN</p>
+</div>
+
+<script>
+    const canvas = document.getElementById('game-canvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score-text');
+    const livesEl = document.getElementById('lives-text');
+    const questionTextEl = document.getElementById('question-text');
+    const startScreen = document.getElementById('start-screen');
+    
+    const GB_DARKEST = '#081820';
+    const GB_DARK = '#346856';
+    const GB_LIGHT = '#88c070';
+    const GB_LIGHTEST = '#e0f8d0';
+
+    let width, height;
+    let score = 0;
+    let lives = 3;
+    let gameActive = false;
+    let currentQuestion = null;
+    let fallingItems = [];
+    let playerX = 0;
+    let keys = {};
+    let spawnTimer = 0;
+
+    const questions = [
+        { q: "Was ist 2 + 2?", options: ["3", "4", "5"], correct: "4" },
+        { q: "Hauptstadt von DE?", options: ["Berlin", "Bonn", "München"], correct: "Berlin" },
+        { q: "Welche Farbe hat eine Banane?", options: ["Rot", "Blau", "Gelb"], correct: "Gelb" },
+        { q: "Was ist ein Säugetier?", options: ["Hai", "Hund", "Ameise"], correct: "Hund" },
+        { q: "Größter Planet?", options: ["Mars", "Erde", "Jupiter"], correct: "Jupiter" },
+        { q: "Wie viele Kontinente gibt es?", options: ["5", "7", "10"], correct: "7" },
+        { q: "Gegenteil von Kalt?", options: ["Heiß", "Nass", "Dunkel"], correct: "Heiß" },
+        { q: "Wer schrieb 'Faust'?", options: ["Schiller", "Goethe", "Kafka"], correct: "Goethe" },
+        { q: "Was ist H2O?", options: ["Sauerstoff", "Wasser", "Gold"], correct: "Wasser" }
+    ];
+
+    const player = {
+        w: 60,
+        h: 40,
+        speed: 8
+    };
+
+    function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = width;
+        canvas.height = height;
+        playerX = width / 2 - player.w / 2;
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    function init() {
+        score = 0;
+        lives = 3;
+        fallingItems = [];
+        updateUI();
+        nextQuestion();
+        gameActive = true;
+        startScreen.style.display = 'none';
+        requestAnimationFrame(gameLoop);
+    }
+
+    function nextQuestion() {
+        const idx = Math.floor(Math.random() * questions.length);
+        currentQuestion = questions[idx];
+        questionTextEl.innerText = currentQuestion.q;
+        // Don't clear items immediately so player can still catch lingering ones, 
+        // but it's cleaner for trivia to clear.
+        fallingItems = []; 
+        spawnTimer = 0;
+    }
+
+    function spawnItem() {
+        const option = currentQuestion.options[Math.floor(Math.random() * currentQuestion.options.length)];
+        // Ensure box fits on screen
+        const textWidth = ctx.measureText(option).width + 40;
+        fallingItems.push({
+            x: Math.random() * (width - textWidth - 20) + 10,
+            y: -50,
+            text: option,
+            isCorrect: option === currentQuestion.correct,
+            speed: 3 + (score * 0.05),
+            w: textWidth
+        });
+    }
+
+    function updateUI() {
+        scoreEl.innerText = `SCORE: ${score}`;
+        livesEl.innerText = `LIVES: ${lives}`;
+    }
+
+    // Input
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    // Mobile Input
+    const leftBtn = document.getElementById('left-btn');
+    const rightBtn = document.getElementById('right-btn');
+
+    const setKey = (key, val) => keys[key] = val;
+    leftBtn.addEventListener('touchstart', (e) => { e.preventDefault(); setKey('ArrowLeft', true); });
+    leftBtn.addEventListener('touchend', () => setKey('ArrowLeft', false));
+    rightBtn.addEventListener('touchstart', (e) => { e.preventDefault(); setKey('ArrowRight', true); });
+    rightBtn.addEventListener('touchend', () => setKey('ArrowRight', false));
+
+    function drawPlayer() {
+        ctx.fillStyle = GB_DARKEST;
+        // Body
+        ctx.fillRect(playerX, height - 60, player.w, player.h);
+        // Head
+        ctx.fillRect(playerX + player.w/4, height - 85, player.w/2, 25);
+        // Eyes
+        ctx.fillStyle = GB_LIGHTEST;
+        ctx.fillRect(playerX + player.w/4 + 5, height - 75, 5, 5);
+        ctx.fillRect(playerX + player.w/2 + 5, height - 75, 5, 5);
+    }
+
+    function drawItems() {
+        ctx.font = 'bold 20px monospace';
+        fallingItems.forEach(item => {
+            // Shadow effect
+            ctx.fillStyle = GB_DARKEST;
+            ctx.fillRect(item.x + 4, item.y + 4, item.w, 40);
+            
+            // Main box
+            ctx.fillStyle = GB_DARK;
+            ctx.fillRect(item.x, item.y, item.w, 40);
+            ctx.strokeStyle = GB_DARKEST;
+            ctx.lineWidth = 4;
+            ctx.strokeRect(item.x, item.y, item.w, 40);
+            
+            // Text
+            ctx.fillStyle = GB_LIGHTEST;
+            ctx.textAlign = 'center';
+            ctx.fillText(item.text, item.x + item.w/2, item.y + 28);
+        });
+    }
+
+    function gameLoop() {
+        if (!gameActive) return;
+
+        ctx.fillStyle = GB_LIGHTEST;
+        ctx.fillRect(0, 0, width, height);
+
+        // Movement
+        if ((keys['ArrowLeft'] || keys['KeyA']) && playerX > 0) playerX -= player.speed;
+        if ((keys['ArrowRight'] || keys['KeyD']) && playerX < width - player.w) playerX += player.speed;
+
+        // Spawning
+        spawnTimer++;
+        if (spawnTimer > 80) {
+            spawnItem();
+            spawnTimer = 0;
+        }
+
+        // Items update
+        for (let i = fallingItems.length - 1; i >= 0; i--) {
+            let item = fallingItems[i];
+            item.y += item.speed;
+
+            // Collision
+            if (
+                item.y + 40 > height - 85 &&
+                item.y < height - 20 &&
+                item.x < playerX + player.w &&
+                item.x + item.w > playerX
+            ) {
+                if (item.isCorrect) {
+                    score += 10;
+                    nextQuestion();
+                } else {
+                    lives--;
+                    if (lives <= 0) {
+                        gameOver();
+                        return;
+                    }
+                    fallingItems.splice(i, 1);
+                }
+                updateUI();
+                continue;
+            }
+
+            if (item.y > height) {
+                fallingItems.splice(i, 1);
+            }
+        }
+
+        drawItems();
+        drawPlayer();
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    function gameOver() {
+        gameActive = false;
+        startScreen.style.display = 'flex';
+        startScreen.innerHTML = `
+            <h1 class="title-text">GAME OVER</h1>
+            <p style="font-size: 2rem;">SCORE: ${score}</p>
+            <p class="blink" style="margin-top: 30px;">KLICKEN FÜR NEUSTART</p>
+        `;
+    }
+
+    startScreen.addEventListener('click', () => {
+        if (!gameActive) init();
+    });
+
+</script>
+</body>
+</html>
